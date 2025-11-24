@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Camera / Flash / Compass Test</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 1rem;
+      background: #111;
+      color: #eee;
+    }
+    h1 {
+      font-size: 1.2rem;
+      margin-bottom: 0.5rem;
+    }
+    button {
+      display: block;
+      width: 100%;
+      padding: 0.75rem 1rem;
+      margin: 0.3rem 0;
+      font-size: 1rem;
+      border-radius: 0.5rem;
+      border: none;
+      background: #333;
+      color: #fff;
+    }
+    button:active {
+      background: #555;
+    }
+    button[disabled] {
+      opacity: 0.4;
+    }
+    video {
+      width: 100%;
+      max-height: 40vh;
+      background: #000;
+      margin-top: 0.5rem;
+    }
+    .status {
+      margin-top: 0.5rem;
+      font-size: 0.9rem;
+      color: #ccc;
+      white-space: pre-line;
+    }
+    .compass-value {
+      font-size: 1.4rem;
+      margin-top: 0.25rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Camera / Flash / Compass Test</h1>
+
+  <button id="startCameraBtn">Start Camera (rear)</button>
+  <button id="toggleFlashBtn" disabled>Toggle Flash</button>
+
+  <video id="video" playsinline autoplay></video>
+
+  <div class="status" id="cameraStatus">Camera status: idle</div>
+
+  <hr style="margin: 1rem 0; border-color: #333;" />
+
+  <button id="startCompassBtn">Start Compass</button>
+  <button id="stopCompassBtn" disabled>Stop Compass</button>
+
+  <div class="status">
+    Compass heading:
+    <div class="compass-value" id="compassValue">--</div>
+    <div id="compassStatus">Compass status: idle</div>
+  </div>
+
+  <script>
+    // ---------------------------
+    // Camera + Flash
+    // ---------------------------
+
+    const startCameraBtn = document.getElementById("startCameraBtn");
+    const toggleFlashBtn = document.getElementById("toggleFlashBtn");
+    const video = document.getElementById("video");
+    const cameraStatus = document.getElementById("cameraStatus");
+
+    let cameraStream = null;
+    let videoTrack = null;
+    let torchOn = false;
+    let torchSupported = false;
+
+    startCameraBtn.addEventListener("click", async () => {
+      try {
+        if (cameraStream) {
+          // Stop existing stream if any
+          cameraStream.getTracks().forEach((t) => t.stop());
+          cameraStream = null;
+          videoTrack = null;
+          torchOn = false;
+          torchSupported = false;
+          toggleFlashBtn.disabled = true;
+          toggleFlashBtn.textContent = "Toggle Flash";
+          cameraStatus.textContent = "Camera status: stopped previous stream.";
+        }
+
+        cameraStatus.textContent = "Camera status: requesting rear camera…";
+
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" }, // rear camera if possible
+          },
+        });
+
+        video.srcObject = cameraStream;
+
+        videoTrack = cameraStream.getVideoTracks()[0];
+
+        const capabilities = videoTrack.getCapabilities
+          ? videoTrack.getCapabilities()
+          : {};
+
+        // Check if torch is supported
+        if ("torch" in capabilities) {
+          torchSupported = true;
+          toggleFlashBtn.disabled = false;
+          cameraStatus.textContent =
+            "Camera status: running. Torch capability detected.";
+        } else {
+          torchSupported = false;
+          toggleFlashBtn.disabled = true;
+          cameraStatus.textContent =
+            "Camera status: running. Torch NOT supported on this setup.";
+        }
+      } catch (err) {
+        console.error(err);
+        cameraStatus.textContent = "Camera error: " + err.message;
+      }
+    });
+
+    toggleFlashBtn.addEventListener("click", async () => {
+      if (!videoTrack || !torchSupported) {
+        cameraStatus.textContent =
+          "Camera status: torch not available on this device / browser.";
+        return;
+      }
+
+      try {
+        torchOn = !torchOn;
+        await videoTrack.applyConstraints({
+          advanced: [{ torch: torchOn }],
+        });
+        toggleFlashBtn.textContent = torchOn ? "Turn Flash OFF" : "Turn Flash ON";
+        cameraStatus.textContent =
+          "Camera status: torch " + (torchOn ? "ON" : "OFF") + ".";
+      } catch (err) {
+        console.error(err);
+        cameraStatus.textContent = "Torch error: " + err.message;
+      }
+    });
+
+    // ---------------------------
+    // Compass
+    // ---------------------------
+
+    const startCompassBtn = document.getElementById("startCompassBtn");
+    const stopCompassBtn = document.getElementById("stopCompassBtn");
+    const compassValue = document.getElementById("compassValue");
+    const compassStatus = document.getElementById("compassStatus");
+
+    let compassActive = false;
+    let compassHandler = null;
+
+    function handleOrientationEvent(event) {
+      // iOS Safari sometimes gives webkitCompassHeading
+      let heading = null;
+
+      if (typeof event.webkitCompassHeading === "number") {
+        heading = event.webkitCompassHeading; // 0–360, 0 = north
+      } else if (event.absolute && typeof event.alpha === "number") {
+        // event.alpha is 0–360 in degrees, but reference can vary
+        heading = 360 - event.alpha; // simple conversion; may not be perfect
+      }
+
+      if (heading == null || isNaN(heading)) {
+        compassValue.textContent = "--";
+        compassStatus.textContent =
+          "Compass status: orientation event received, but heading unavailable.";
+        return;
+      }
+
+      // Normalize heading to [0, 360)
+      heading = (heading % 360 + 360) % 360;
+
+      compassValue.textContent = heading.toFixed(1) + "°";
+      compassStatus.textContent = "Compass status: receiving data.";
+    }
+
+    startCompassBtn.addEventListener("click", async () => {
+      if (compassActive) return;
+
+      if (!("DeviceOrientationEvent" in window)) {
+        compassStatus.textContent = "Compass status: DeviceOrientation not supported.";
+        return;
+      }
+
+      compassStatus.textContent = "Compass status: requesting permission (if needed)…";
+
+      try {
+        // iOS 13+ requires explicit permission
+        if (
+          typeof DeviceOrientationEvent.requestPermission === "function"
+        ) {
+          const response = await DeviceOrientationEvent.requestPermission();
+          if (response !== "granted") {
+            compassStatus.textContent =
+              "Compass status: permission denied by user.";
+            return;
+          }
+        }
+
+        compassHandler = (event) => handleOrientationEvent(event);
+        window.addEventListener("deviceorientation", compassHandler);
+
+        compassActive = true;
+        startCompassBtn.disabled = true;
+        stopCompassBtn.disabled = false;
+        compassStatus.textContent = "Compass status: listening for events…";
+      } catch (err) {
+        console.error(err);
+        compassStatus.textContent = "Compass error: " + err.message;
+      }
+    });
+
+    stopCompassBtn.addEventListener("click", () => {
+      if (!compassActive) return;
+      window.removeEventListener("deviceorientation", compassHandler);
+      compassActive = false;
+      startCompassBtn.disabled = false;
+      stopCompassBtn.disabled = true;
+      compassStatus.textContent = "Compass status: stopped.";
+    });
+  </script>
+</body>
+</html>
