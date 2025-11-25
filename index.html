@@ -127,7 +127,7 @@
           torchSupported = true;
           statusEl.textContent = "Status: camera running, torch supported. Starting auto-blink…";
           // Start automatic blinking without further user input
-          startBlinking(300); // 300 ms per state (adjust to taste)
+          startBlinking(50); // 300 ms per state (adjust to taste)
         } else {
           torchSupported = false;
           statusEl.textContent = "Status: camera running, torch NOT supported on this setup.";
