@@ -53,6 +53,22 @@
   <button id="startTxBtn">Start TX (Camera + Flash)</button>
   <button id="stopTxBtn" disabled>Stop TX</button>
 
+  <label style="display:block;margin:0.6rem 0 0.2rem;">Target FPS:</label>
+  <select id="fpsSelect" style="width:100%;padding:0.6rem;border-radius:0.4rem;border:none;background:#222;color:#eee;">
+    <option value="30">30 fps</option>
+    <option value="60">60 fps</option>
+  </select>
+
+  <label style="display:block;margin:0.6rem 0 0.2rem;">Flash interval (ms):</label>
+  <input
+    id="flashRateInput"
+    type="number"
+    min="10"
+    step="10"
+    value="100"
+    style="width:100%;padding:0.6rem;border-radius:0.4rem;border:none;background:#222;color:#eee;"
+  />
+
   <video id="video" playsinline autoplay></video>
 
   <div class="status" id="status">Status: idle</div>
@@ -62,12 +78,19 @@
     const stopTxBtn = document.getElementById("stopTxBtn");
     const video = document.getElementById("video");
     const statusEl = document.getElementById("status");
+    const fpsSelect = document.getElementById("fpsSelect");
+    const flashRateInput = document.getElementById("flashRateInput");
 
     let stream = null;
     let videoTrack = null;
     let torchSupported = false;
     let torchOn = false;
     let blinkIntervalId = null;
+
+    function getBlinkMs() {
+      const ms = parseInt(flashRateInput.value, 10);
+      return Number.isFinite(ms) && ms > 0 ? ms : 100;
+    }
 
     async function setTorch(on) {
       if (!videoTrack || !torchSupported) return;
@@ -110,9 +133,12 @@
 
         statusEl.textContent = "Status: requesting rear camera…";
 
+        const targetFps = parseInt(fpsSelect.value, 10) || 30;
+
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: { ideal: "environment" }
+            facingMode: { ideal: "environment" },
+            frameRate: { ideal: targetFps }
           }
         });
 
@@ -127,7 +153,7 @@
           torchSupported = true;
           statusEl.textContent = "Status: camera running, torch supported. Starting auto-blink…";
           // Start automatic blinking without further user input
-          startBlinking(50); // 300 ms per state (adjust to taste)
+          startBlinking(getBlinkMs()); // Default flash interval from input (ms)
         } else {
           torchSupported = false;
           statusEl.textContent = "Status: camera running, torch NOT supported on this setup.";
@@ -158,6 +184,12 @@
 
       statusEl.textContent = "Status: TX stopped.";
     }
+
+    flashRateInput.addEventListener("change", () => {
+      if (torchSupported && blinkIntervalId) {
+        startBlinking(getBlinkMs());
+      }
+    });
 
     startTxBtn.addEventListener("click", startTx);
     stopTxBtn.addEventListener("click", stopTx);
